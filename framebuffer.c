@@ -32,6 +32,7 @@ struct display {
     struct fb_var_screeninfo var;
     uint8_t *map;
     uint32_t *canvas;
+    int shown;
 };
 
 static void unmap_display(struct display *d)
@@ -51,6 +52,7 @@ static int channel(struct fb_bitfield f, unsigned offset)
 static int map_display(struct display *d)
 {
     unmap_display(d);
+    d->shown = 0;
     if (ioctl(d->fd, FBIOGET_FSCREENINFO, &d->fix) ||
         ioctl(d->fd, FBIOGET_VSCREENINFO, &d->var)) return -1;
     const struct fb_var_screeninfo *v = &d->var;
@@ -123,6 +125,15 @@ static void paint(struct display *d, neuroterm *t)
     for (unsigned y = 0; y < d->var.yres; ++y)
         memcpy(d->map + (size_t)(y + d->var.yoffset) * d->fix.line_length + d->var.xoffset * 4,
                d->canvas + (size_t)y * d->var.xres, d->var.xres * 4);
+    /* A DRM driver's fbdev emulation is not put back on screen by a VT switch
+     * when the console is in KD_GRAPHICS mode, so the display would keep the
+     * last frame of whatever had the VT before (an X server, say). Panning to
+     * the current offset makes the fbdev helper take the display again. Not
+     * every fbdev driver implements panning; those already show /dev/fb0. */
+    if (!d->shown) {
+        ioctl(d->fd, FBIOPAN_DISPLAY, &d->var);
+        d->shown = 1;
+    }
 }
 
 static struct winsize dimensions(struct display *d)
@@ -135,14 +146,17 @@ static int session(struct display *d, neuroterm *t, int master, int signals, int
 {
     char input[16384], output[4096];
     size_t pending = 0;
-    int dirty = 1;
+    int dirty = 1, hangup = 0;
     for (;;) {
         if (active && dirty) { paint(d, t); dirty = 0; }
         pending += neuroterm_read(t, input + pending, sizeof input - pending);
         struct pollfd fds[] = {{signals, POLLIN, 0},
             {STDIN_FILENO, active && pending < sizeof input ? POLLIN : 0, 0},
-            {master, (short)((pending < sizeof input ? POLLIN : 0) | (pending ? POLLOUT : 0)), 0}};
-        if (poll(fds, 3, -1) < 0) { if (errno == EINTR) continue; return -1; }
+            {hangup ? -1 : master,
+             (short)((pending < sizeof input ? POLLIN : 0) | (pending ? POLLOUT : 0)), 0}};
+        int ready = poll(fds, 3, hangup ? 50 : -1);
+        if (ready < 0) { if (errno == EINTR) continue; return -1; }
+        if (!ready) { hangup = 0; continue; }
         if (fds[0].revents & POLLIN) {
             struct signalfd_siginfo sig;
             if (read(signals, &sig, sizeof sig) != sizeof sig) return -1;
@@ -174,7 +188,11 @@ static int session(struct display *d, neuroterm *t, int master, int signals, int
         }
         if (fds[2].revents & (POLLIN | POLLHUP | POLLERR)) {
             ssize_t n = read(master, output, sizeof output);
-            if (!n || (n < 0 && errno == EIO)) return 0;
+            /* No slave is open. login(1) does this on purpose: it calls
+             * vhangup() and reopens its terminal before asking for the
+             * password. Wait a moment and look again; the session ends when
+             * the child exits (SIGCHLD above), not when the slave closes. */
+            if (!n || (n < 0 && errno == EIO)) { hangup = 1; continue; }
             if (n < 0) { if (errno == EAGAIN || errno == EINTR) continue; return -1; }
             neuroterm_feed(t, output, n);
             dirty = 1;
