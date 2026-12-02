@@ -27,8 +27,11 @@ SDK_MASK = $(NEURONTE_SDK_HOME)/include/neuronte_sdk_mask.h
 
 WEIGHTS = $(NEURONTE_HOME)/weights $(EXTRA_WEIGHTS)
 include embed.mk
+# Neuronte v2 from 2.7.0 (Neuronte 0.1.8) has src/rgba.c, which its
+# neuronte.c calls; earlier trees have no such file and need none.
+NRT_RGBA = $(if $(wildcard $(NEURONTE_HOME)/src/rgba.c),build/nrt-rgba.o)
 OBJS = build/neuroterm.o build/glyphs.o build/embed.o build/weights.o \
-       build/nrt-neuronte.o build/nrt-utf8.o build/nsdk-mask.o $(NEUROTERM_OBJECTS)
+       build/nrt-neuronte.o build/nrt-utf8.o $(NRT_RGBA) build/nsdk-mask.o $(NEUROTERM_OBJECTS)
 
 all: build/neuroterm
 
