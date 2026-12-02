@@ -27,7 +27,7 @@ SDK_MASK = $(NEURONTE_SDK_HOME)/include/neuronte_sdk_mask.h
 
 WEIGHTS = $(NEURONTE_HOME)/weights $(EXTRA_WEIGHTS)
 include embed.mk
-OBJS = build/neuroterm.o build/glyphs.o build/embed.o build/weights.o \
+COMMON_OBJS = build/glyphs.o build/embed.o build/weights.o \
        build/nrt-neuronte.o build/nrt-utf8.o build/nsdk-mask.o $(NEUROTERM_OBJECTS)
 
 all: build/neuroterm
@@ -35,8 +35,16 @@ all: build/neuroterm
 build:
 	mkdir -p build
 
-build/neuroterm: $(OBJS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(X11_LIBS) -lm
+build/neuroterm: build/neuroterm.o $(COMMON_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(X11_LIBS) -lm
+
+framebuffer: build/neuroterm-fb
+
+build/neuroterm-fb: build/framebuffer.o $(COMMON_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lutil -lm
+
+build/framebuffer.o: framebuffer.c glyphs.h include/neuroterm_terminal.h | build
+	$(CC) -std=c11 $(WARN) $(CPPFLAGS) $(CFLAGS) $(NEUROTERM_CPPFLAGS) -c -o $@ $<
 
 build/neuroterm.o: neuroterm.c glyphs.h include/neuroterm_terminal.h | build
 	$(CC) -std=c11 $(WARN) $(CPPFLAGS) $(CFLAGS) $(X11_CFLAGS) $(NEUROTERM_CPPFLAGS) -c -o $@ $<
@@ -73,4 +81,4 @@ check: build/neuroterm check-embed
 clean:
 	rm -rf build
 
-.PHONY: all check check-embed clean
+.PHONY: framebuffer all check check-embed clean

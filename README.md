@@ -151,3 +151,21 @@ neuroterm is MIT (`LICENSE`). libvterm in `third_party/libvterm` is MIT (its `LI
 one local patch are in `UPSTREAM`). Neuronte is MIT and is not copied here: the build reads it from
 `NEURONTE_HOME`, and the built program contains its code and weight files, so ship Neuronte's `LICENSE`
 with the binary.
+
+### Linux framebuffer consoles
+
+On Linux, `make framebuffer NEURONTE_HOME=/path/to/neuronte-v2` builds
+`build/neuroterm-fb` without X11. The frontend accepts an absolute command
+and its arguments. It reads the kernel keyboard translation on tty1 through
+tty6 and paints 8×16 cells from the embedded Neuronte weights onto a
+packed 32-bit true-color XRGB8888 or ARGB8888 framebuffer at `/dev/fb0`.
+The session command owns a separate PTY. Switching away releases the VT,
+and switching back repaints the session at the current display dimensions.
+
+For a systemd console guest, the binary destination used by
+`packaging/framebuffer-getty.conf` is `/usr/local/bin/neuroterm-fb`.
+The file is a per-instance drop-in for `getty@tty1.service` through
+`getty@tty6.service`. It runs the system agetty and login on the PTY
+and inherits the distribution's physical TTY setup and restart behavior.
+User authentication uses the guest's login and PAM configuration. Retain
+a separate serial or SSH console while validating the login policy.
